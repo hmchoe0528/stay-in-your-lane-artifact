@@ -13,13 +13,17 @@ import (
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
 )
 
-// TestEACPipelineMargins repeats the forked pipeline (arithmetic chain of packed/ for n = 2^6,
-// conversion chain sharing its three bottom primes) on fresh random messages, checks every digit,
-// and reports for each stage of the conversion the largest distance of a slot from an integer.
+// TestEACPipelineMargins repeats the forked pipeline (the chains of newEACFork) on fresh random
+// messages, checks every digit, and reports for each stage of the conversion the largest distance
+// of a slot from an integer.
 //
-//	A2D_EAC_LOGN (default 12), A2D_EAC_REPS (default 2)
+//	A2D_EAC_LOGN (default 12), A2D_EAC_LOGLANE (default 6), A2D_EAC_REPS (default 2), and the
+//	conversion chain of eacChainFromEnv
 func TestEACPipelineMargins(t *testing.T) {
-	logN, reps := 12, 2
+	logN, logLane, reps := 12, 6, 2
+	if v, err := strconv.Atoi(os.Getenv("A2D_EAC_LOGLANE")); err == nil {
+		logLane = v
+	}
 	if v, err := strconv.Atoi(os.Getenv("A2D_EAC_LOGN")); err == nil {
 		logN = v
 	}
@@ -27,34 +31,10 @@ func TestEACPipelineMargins(t *testing.T) {
 		reps = v
 	}
 	const B = 49
-	logQ := []int{60, 56, 56, 60, 56, 56}
-	for i := 0; i < 8; i++ {
-		logQ = append(logQ, 60)
-	}
-	logQ = append(logQ, 56, 56, 56)
-	base, err := packed.NewScheme(packed.Config{LogN: logN, LogLane: 6, R: 1, C: 2,
-		LogQ: logQ, LogP: []int{61, 61, 61}, LogScale: 60, LevelCompute: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := NewEACForkScheme(base, 3, 12)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rf, err := packed.NewRefresherWith(s, packed.RefreshConfig{HSparse: 32, LogRT: 1, DownDepth: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := NewEACEvaluator(s, rf, B)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := newEACFork(t, logN, logLane, eacChainFromEnv(t, 1<<logLane), B)
+	base, s, rf, e, lp := f.base, f.s, f.rf, f.e, f.lp
 	cd := s.Codec
 	n, J, L := cd.LaneDegree(), cd.Lanes(), e.Cir.Lay.L
-	lp, err := NewLayoutPreparerAt(s, n, 1, DefaultBenesGroups, s.Lc-1)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	stages := []string{"input", "bit planes", "compressed", "carry signals", "carries", "digits"}
 	worst := map[string]float64{}
@@ -83,11 +63,11 @@ func TestEACPipelineMargins(t *testing.T) {
 		}
 		a, b := msg(), msg()
 		want := cd.MulA(a, b)
-		ctA, err := base.Encrypt(a, 3)
+		ctA, err := base.Encrypt(a, f.level)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctB, err := base.Encrypt(b, 3)
+		ctB, err := base.Encrypt(b, f.level)
 		if err != nil {
 			t.Fatal(err)
 		}

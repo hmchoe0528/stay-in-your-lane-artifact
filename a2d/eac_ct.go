@@ -15,7 +15,8 @@ import (
 
 // EACEvalDepth is the chain length for EACEvaluator: the first FBT (19 levels), the compression
 // of 7 bit strings (8 levels) and the SlotToCoeff of the second FBT (2 levels) need a top level
-// of 29. The second FBT (14 levels) and the addition fit below it.
+// of 29. The second FBT (14 levels) and the addition fit below it up to n = 2^13 on a fork (see
+// EACDepth).
 const EACEvalDepth = 30
 
 // eacLogP is the size of the auxiliary primes of the conversion chain. Four primes of 55 bits
@@ -23,21 +24,58 @@ const EACEvalDepth = 30
 // (about 1730 at 30 primes) stays below the cap of 1772 at N = 2^16; a fifth prime would not.
 var eacLogP = []int{55, 55, 55, 55}
 
+// EACChain is the part of the conversion chain above the fork: the size of its own primes, which
+// is also the scale, and the auxiliary primes.
+type EACChain struct {
+	LogQi int
+	LogP  []int
+}
+
+// DefaultEACChain is the chain of the measurements up to n = 2^13: 50-bit primes, P = 4 × 55 bits.
+var DefaultEACChain = EACChain{LogQi: 50, LogP: eacLogP}
+
+// EACChainFor is the chain for lane degree n at N = 2^16. Each doubling of n beyond 2^13 needs one
+// more prime (EACDepth); smaller own primes pay for it, so that log QP stays below 1747 with the
+// same P and number of digits per key: 48 bits for n = 2^14, 46 bits for n = 2^15.
+func EACChainFor(n int) EACChain {
+	ch := DefaultEACChain
+	switch {
+	case n >= 1<<15:
+		ch.LogQi = 46
+	case n >= 1<<14:
+		ch.LogQi = 48
+	}
+	return ch
+}
+
+// EACDepth is the number of primes the conversion needs for lane degree n when the final addition
+// ends at level floor: a top of 29 for the first FBT, the compression and the SlotToCoeff of the
+// second FBT, or of 14 (second FBT) + log2(n) + 1 (final addition) + floor, whichever is larger.
+func EACDepth(n, floor int) int {
+	return max(EACEvalDepth, 14+bits.Len(uint(n-1))+1+floor+1)
+}
+
 // NewEACForkScheme builds the conversion chain as a fork of the chain of base, under the same
 // secret key: its bottom `shared` primes are those of base, and its own 50-bit primes follow up
-// to EACEvalDepth. A ciphertext of base at a level below `shared` can then be handed over
+// to EACDepth. A ciphertext of base at a level below `shared` can then be handed over
 // (packed.Handover) and raised here by LazyFlatten.
 func NewEACForkScheme(base *packed.Scheme, shared, levelCompute int) (*packed.Scheme, error) {
-	if shared < 1 || shared > base.Params.MaxLevel()+1 || shared > EACEvalDepth {
+	return NewEACForkSchemeWith(base, shared, levelCompute, DefaultEACChain)
+}
+
+// NewEACForkSchemeWith is NewEACForkScheme with the own primes and auxiliary primes of ch.
+func NewEACForkSchemeWith(base *packed.Scheme, shared, levelCompute int, ch EACChain) (*packed.Scheme, error) {
+	depth := EACDepth(base.Codec.LaneDegree(), shared-1)
+	if shared < 1 || shared > base.Params.MaxLevel()+1 || shared >= depth {
 		return nil, fmt.Errorf("a2d: cannot share %d primes", shared)
 	}
-	// The primes above the fork: those Lattigo picks for 50 bits, with 55-bit auxiliary primes.
-	own := make([]int, EACEvalDepth-shared)
+	// The primes above the fork: those Lattigo picks for ch.LogQi bits, with the auxiliary primes of ch.
+	own := make([]int, depth-shared)
 	for i := range own {
-		own[i] = 50
+		own[i] = ch.LogQi
 	}
 	lit, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
-		LogN: base.Params.LogN(), LogQ: own, LogP: eacLogP, LogDefaultScale: 50,
+		LogN: base.Params.LogN(), LogQ: own, LogP: ch.LogP, LogDefaultScale: ch.LogQi,
 	})
 	if err != nil {
 		return nil, err
@@ -45,7 +83,7 @@ func NewEACForkScheme(base *packed.Scheme, shared, levelCompute int) (*packed.Sc
 	q := append(append([]uint64{}, base.Params.Q()[:shared]...), lit.Q()...)
 	s, err := packed.NewSchemeSharing(base, packed.Config{
 		LogN: base.Params.LogN(), LogLane: bits.Len(uint(base.Codec.LaneDegree())) - 1, R: 1, C: 2,
-		Q: q, P: lit.P(), LogScale: 50, LevelCompute: levelCompute,
+		Q: q, P: lit.P(), LogScale: ch.LogQi, LevelCompute: levelCompute,
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +141,9 @@ func NewEACEvaluator(s *packed.Scheme, rf *packed.Refresher, B int) (*EACEvaluat
 	if e.fbtW, err = NewSparseTHIFBT(cir, rf, 1); err != nil {
 		return nil, err
 	}
+	// The first FBT, the compression and the SlotToCoeff of the second FBT start at the same
+	// level for every n; a longer chain only lets the second FBT start higher.
+	e.fbtW.top = EACEvalDepth - 1
 	cir4, err := NewCircuit(s, 1)
 	if err != nil {
 		return nil, err
@@ -125,6 +166,10 @@ func NewEACEvaluator(s *packed.Scheme, rf *packed.Refresher, B int) (*EACEvaluat
 	// The second FBT is followed by log2(n) + 1 levels only: it does not go to the top.
 	e.addLevels = bits.Len(uint(cir.P.N-1)) + 1 + e.floor
 	e.fbt4.top = 14 + e.addLevels
+	if top := s.Params.MaxLevel(); top < EACEvalDepth-1 || e.fbt4.top > top {
+		return nil, fmt.Errorf("a2d: n = %d needs a top level of %d, the chain has %d",
+			p.N, max(EACEvalDepth-1, e.fbt4.top), top)
+	}
 
 	n, W := p.N, p.W
 	lut := func(f func(int64) int64, mod int) (bignum.Polynomial, error) {
@@ -267,10 +312,20 @@ func (e *EACEvaluator) mulRescale(a, b *rlwe.Ciphertext) (*rlwe.Ciphertext, erro
 	return out, eval.Rescale(out, out)
 }
 
-// at returns a copy of ct at the level and scale of ref.
+// at returns a copy of ct at the level and scale of ref. If ct is above ref, a scale that differs
+// is set exactly with the last level it drops anyway: the scales of the prefix steps drift by a
+// factor that doubles with each step, more with small primes (46 bits at N = 2^16, n = 2^15:
+// about 0.01 bit), and aligning them at ref's level would cost a level below the budget.
 func (e *EACEvaluator) at(ct, ref *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+	eval := e.Cir.S.Eval
 	out := ct.CopyNew()
-	return out, matchMeta(e.Cir.S.Eval, out, ref)
+	if out.Level() > ref.Level() && out.Scale.Cmp(ref.Scale) != 0 {
+		eval.DropLevel(out, out.Level()-ref.Level()-1)
+		if err := eval.SetScale(out, ref.Scale); err != nil {
+			return nil, err
+		}
+	}
+	return out, matchMeta(eval, out, ref)
 }
 
 // compress is the 3-to-2 compressor: s = x ⊕ y ⊕ z in place, and the carry
