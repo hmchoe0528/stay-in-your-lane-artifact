@@ -1,0 +1,75 @@
+diff --git a/circuits/common/lintrans/lintrans_evaluator.go b/circuits/common/lintrans/lintrans_evaluator.go
+--- a/circuits/common/lintrans/lintrans_evaluator.go
++++ b/circuits/common/lintrans/lintrans_evaluator.go
+@@ -140,6 +140,7 @@ func (eval Evaluator) EvaluateSequential(ctIn *rlwe.Ciphertext, linearTransforma
+ // The naive approach is used (single hoisting and no baby-step giant-step), which is faster than MultiplyByDiagMatrixBSGS
+ // for matrix of only a few non-zero diagonals but uses more keys.
+ func (eval Evaluator) MultiplyByDiagMatrix(ctIn *rlwe.Ciphertext, matrix LinearTransformation, BuffDecompQP []ringqp.Poly, opOut *rlwe.Ciphertext) (err error) {
++	rlwe.OpCount.PtMul.Add(int64(len(matrix.Vec)))
+ 
+ 	*opOut.MetaData = *ctIn.MetaData
+ 	opOut.Scale = opOut.Scale.Mul(matrix.Scale)
+@@ -278,6 +279,7 @@ func (eval Evaluator) MultiplyByDiagMatrix(ctIn *rlwe.Ciphertext, matrix LinearT
+ // The BSGS approach is used (double hoisting with baby-step giant-step), which is faster than MultiplyByDiagMatrix
+ // for matrix with more than a few non-zero diagonals and uses significantly less keys.
+ func (eval Evaluator) MultiplyByDiagMatrixBSGS(ctIn *rlwe.Ciphertext, matrix LinearTransformation, ctInPreRot map[int]*rlwe.Element[ringqp.Poly], opOut *rlwe.Ciphertext) (err error) {
++	rlwe.OpCount.PtMul.Add(int64(len(matrix.Vec)))
+ 
+ 	params := eval.GetRLWEParameters()
+ 
+diff --git a/core/rlwe/evaluator_gadget_product.go b/core/rlwe/evaluator_gadget_product.go
+--- a/core/rlwe/evaluator_gadget_product.go
++++ b/core/rlwe/evaluator_gadget_product.go
+@@ -127,6 +127,7 @@ func (eval Evaluator) GadgetProductLazy(levelQ int, cx ring.Poly, gadgetCt *Gadg
+ }
+ 
+ func (eval Evaluator) gadgetProductMultiplePLazy(levelQ int, cx ring.Poly, gadgetCt *GadgetCiphertext, ctQP *Element[ringqp.Poly]) {
++	OpCount.KeySwitch.Add(1)
+ 
+ 	levelP := gadgetCt.LevelP()
+ 
+@@ -201,6 +202,7 @@ func (eval Evaluator) gadgetProductMultiplePLazy(levelQ int, cx ring.Poly, gadge
+ }
+ 
+ func (eval Evaluator) gadgetProductSinglePAndBitDecompLazy(levelQ int, cx ring.Poly, gadgetCt *GadgetCiphertext, ctQP *Element[ringqp.Poly]) {
++	OpCount.KeySwitch.Add(1)
+ 
+ 	levelP := gadgetCt.LevelP()
+ 
+@@ -399,6 +401,7 @@ func (eval Evaluator) GadgetProductHoistedLazy(levelQ int, BuffQPDecompQP []ring
+ }
+ 
+ func (eval Evaluator) gadgetProductMultiplePLazyHoisted(levelQ int, BuffQPDecompQP []ringqp.Poly, gadgetCt *GadgetCiphertext, ct *Element[ringqp.Poly]) {
++	OpCount.KeySwitchHoisted.Add(1)
+ 	levelP := gadgetCt.LevelP()
+ 
+ 	ringQP := eval.params.RingQP().AtLevel(levelQ, levelP)
+@@ -457,6 +460,7 @@ func (eval Evaluator) gadgetProductMultiplePLazyHoisted(levelQ int, BuffQPDecomp
+ // BuffQPDecompQ and BuffQPDecompQ are vectors of polynomials (mod Q and mod P) that store the
+ // special RNS decomposition of c2 (in the NTT domain)
+ func (eval Evaluator) DecomposeNTT(levelQ, levelP, nbPi int, c2 ring.Poly, c2IsNTT bool, decompQP []ringqp.Poly) {
++	OpCount.Decompose.Add(1)
+ 
+ 	ringQ := eval.params.RingQ().AtLevel(levelQ)
+ 	poolQ := eval.pool.AtLevel(levelQ)
+diff --git a/core/rlwe/opcount.go b/core/rlwe/opcount.go
+new file mode 100644
+--- /dev/null
++++ b/core/rlwe/opcount.go
+@@ -0,0 +1,16 @@
++package rlwe
++
++import "sync/atomic"
++
++// OpCount is added by lattigo-opcount.patch; it does not exist in the library.
++var OpCount struct {
++	KeySwitch, KeySwitchHoisted, Decompose, PtMul atomic.Int64
++}
++
++// ResetOpCount sets every counter to zero.
++func ResetOpCount() {
++	OpCount.KeySwitch.Store(0)
++	OpCount.KeySwitchHoisted.Store(0)
++	OpCount.Decompose.Store(0)
++	OpCount.PtMul.Store(0)
++}

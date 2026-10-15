@@ -1,0 +1,56 @@
+diff --git a/circuits/common/lintrans/lintrans.go b/circuits/common/lintrans/lintrans.go
+--- a/circuits/common/lintrans/lintrans.go
++++ b/circuits/common/lintrans/lintrans.go
+@@ -166,14 +166,14 @@ func NewLinearTransformation(params rlwe.ParameterProvider, ltparams Parameters)
+ 			if idx < 0 {
+ 				idx += cols
+ 			}
+-			vec[idx] = ringQP.NewPoly()
++			vec[idx] = opcountDryPoly(ringQP, levelQ, levelP)
+ 		}
+ 	} else {
+ 		N1 = FindBestBSGSRatio(diagslislt, cols, logBabyStepGiantStepRatio)
+ 		index, _, _ := BSGSIndex(diagslislt, cols, N1)
+ 		for j := range index {
+ 			for _, i := range index[j] {
+-				vec[j+i] = ringQP.NewPoly()
++				vec[j+i] = opcountDryPoly(ringQP, levelQ, levelP)
+ 			}
+ 		}
+ 	}
+@@ -203,6 +203,7 @@ func NewLinearTransformation(params rlwe.ParameterProvider, ltparams Parameters)
+ // Encode encodes on a pre-allocated LinearTransformation a set of non-zero diagonals of a matrix representing
+ // a linear transformation.
+ func Encode[T any](encoder schemes.Encoder, diagonals Diagonals[T], allocated LinearTransformation) (err error) {
++	return nil
+ 
+ 	rows := 1 << allocated.LogDimensions.Rows
+ 	cols := 1 << allocated.LogDimensions.Cols
+diff --git a/circuits/common/lintrans/opcount_dry.go b/circuits/common/lintrans/opcount_dry.go
+new file mode 100644
+--- /dev/null
++++ b/circuits/common/lintrans/opcount_dry.go
+@@ -0,0 +1,23 @@
++package lintrans
++
++import (
++	"sync"
++
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++)
++
++var (
++	opcountDryMu    sync.Mutex
++	opcountDryPolys = map[[2]int]ringqp.Poly{}
++)
++
++// opcountDryPoly is added by lattigo-opcount-dry.patch.
++func opcountDryPoly(r ringqp.Ring, levelQ, levelP int) ringqp.Poly {
++	opcountDryMu.Lock()
++	defer opcountDryMu.Unlock()
++	k := [2]int{levelQ, levelP}
++	if _, ok := opcountDryPolys[k]; !ok {
++		opcountDryPolys[k] = r.NewPoly()
++	}
++	return opcountDryPolys[k]
++}
