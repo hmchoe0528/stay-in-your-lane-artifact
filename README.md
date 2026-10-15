@@ -1,5 +1,7 @@
 # Stay in Your Lane: supplementary code
 
+Supplementary code for Submission #22 of CHES 2027-2.
+
 Go implementation of the lane arithmetic of the paper and of the two baselines it is compared with,
 built on [Lattigo](https://github.com/tuneinsight/lattigo) v6.2.0.
 
