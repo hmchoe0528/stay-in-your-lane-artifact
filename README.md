@@ -28,7 +28,9 @@ and the arithmetic-to-digit conversion at `N = 2^16` was run on a 256 GiB machin
   (`z-fhe.cpp`), restricted to A2A-I, A2A-e and their composition A2A.
   Parameters and procedure follow that code.
 - `wmgz26`: an implementation of the arithmetic-to-binary conversion of WMGZ26 (ePrint 2026/1836),
-  written from Section 3 and the parameters of Table 3 of that paper; no code of the authors was available.
+  written from Section 3 and the parameters of Table 3 of that paper; the authors' implementation is
+  publicly available (ePrint 2026/1836), but this is an independent Lattigo reimplementation for a
+  single-framework comparison and does not incorporate all optimizations of their released code.
   The 3-to-2 compression, LazyRow and the computation of the `B_i`, `M_i` follow the GZ26 code above.
   The packing optimization is omitted, so one call converts `N/(4n)` messages.
 
@@ -64,6 +66,14 @@ The remaining tests check correctness at small parameters and run by default.
 
 - Timing: warm-up runs precede the timed ones, and garbage collection is forced between iterations,
   outside the timed region.
+- Matched scale: `PACKED_SCALE_SHIFT=k` (default `0`) lowers the whole modulus chain, the
+  key-switching primes, the default scale and the EvalMod scale by `k` bits together, so the scale
+  drops from `2^60` to `2^(60-k)` while the level count and every relative gap stay fixed. Setting
+  `PACKED_SCALE_SHIFT=17` runs `packed.TestAmortizedMul` at `Delta = 2^43`, matching GZ26's published
+  scale; the sustained cycle length then drops from four to two (Section `sec:exp_sustained`).
+  Symmetrically, `GZ26_CONFIG=delta60secure` runs `gz26.TestAmortizedMul` at `Delta = 2^60` (19 Q + 6 P,
+  the shortest chain that still builds the loop), matching our scale; `GZ26_SCALE_SHIFT=k` is the
+  per-prime analogue of `PACKED_SCALE_SHIFT`.
 - Operation counts: `TestOpCount` reads counters (`rlwe.OpCount`) that Lattigo does not have.
   `opcount/lattigo-opcount.patch` adds them to Lattigo v6.2.0, at the gadget products and `DecomposeNTT`
   of `core/rlwe` and at the diagonal multiplications of `circuits/common/lintrans`.

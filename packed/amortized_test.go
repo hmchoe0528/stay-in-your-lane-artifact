@@ -241,7 +241,7 @@ func buildParts(t *testing.T, sp benchSpec) (*Scheme, *Refresher, BootConfig, st
 	logQ, lc, L, d, b, e, _, tag := benchChain(sp)
 	s, err := NewScheme(Config{
 		LogN: sp.logN, LogLane: sp.logLane, R: sp.r, C: sp.c,
-		LogQ: logQ, LogP: []int{61, 61, 61}, LogScale: 60, LevelCompute: lc, SecretHamming: sp.secretH,
+		LogQ: logQ, LogP: shiftInts([]int{61, 61, 61}, scaleShift()), LogScale: 60 - scaleShift(), LevelCompute: lc, SecretHamming: sp.secretH,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,6 +255,7 @@ func buildParts(t *testing.T, sp benchSpec) (*Scheme, *Refresher, BootConfig, st
 	}
 	lit := sp.lit
 	lit.LevelQ = L - c2s
+	lit.LogScale -= scaleShift()
 	lm, err := NewLattigoMod1(s.Params, lit)
 	if err != nil {
 		t.Fatal(err)

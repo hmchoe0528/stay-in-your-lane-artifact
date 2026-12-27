@@ -169,6 +169,22 @@ func rep(k int, v int) []int {
 	return out
 }
 
+// scaleShift is PACKED_SCALE_SHIFT (default 0): the number of bits by which every modulus-chain
+// prime, the key-switching primes, the default scale, and the EvalMod scale are lowered together.
+// This rescales the whole ciphertext modulus uniformly, so Delta drops from 2^60 to 2^(60-shift)
+// while the number of levels and every relative gap (q0/Delta, EvalMod margin) stay fixed. It
+// isolates the effect of the scale on the sustained cycle, e.g. shift 17 matches GZ's Delta=2^43.
+// Default 0 reproduces the paper configuration.
+func scaleShift() int { return envInt("PACKED_SCALE_SHIFT", 0) }
+
+func shiftInts(v []int, by int) []int {
+	out := make([]int, len(v))
+	for i, x := range v {
+		out[i] = x - by
+	}
+	return out
+}
+
 // benchChain is the modulus chain of a specification: the levels d, b, e of V_{N<-n}, line 12 and
 // U_{n<-2}, the top L_c of the computation chain, the level of a fresh ciphertext, and the tag.
 func benchChain(sp benchSpec) (logQ []int, lc, L, d, b, e, lvl int, tag string) {
@@ -202,6 +218,7 @@ func benchChain(sp benchSpec) (logQ []int, lc, L, d, b, e, lvl int, tag string) 
 	logQ = append(logQ, rep(max(0, e-b), 56)...)
 	lvl = d + j
 	logQ = append(append(logQ, rep(em, 60)...), rep(c2s, 56)...)
+	logQ = shiftInts(logQ, scaleShift()) // uniform scale-down, no-op at the default shift 0
 	L = len(logQ) - 1
 	return
 }
@@ -226,7 +243,7 @@ func benchSecure(t *testing.T, sp benchSpec) {
 	tSetup := time.Now()
 	s, err := NewScheme(Config{
 		LogN: sp.logN, LogLane: sp.logLane, R: sp.r, C: sp.c,
-		LogQ: logQ, LogP: []int{61, 61, 61}, LogScale: 60, LevelCompute: lc, SecretHamming: sp.secretH,
+		LogQ: logQ, LogP: shiftInts([]int{61, 61, 61}, scaleShift()), LogScale: 60 - scaleShift(), LevelCompute: lc, SecretHamming: sp.secretH,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,6 +257,7 @@ func benchSecure(t *testing.T, sp benchSpec) {
 	}
 	lit := sp.lit
 	lit.LevelQ = L - c2s
+	lit.LogScale -= scaleShift()
 	lm, err := NewLattigoMod1(s.Params, lit)
 	if err != nil {
 		t.Fatal(err)

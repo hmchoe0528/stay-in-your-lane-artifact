@@ -119,6 +119,48 @@ func envInt(name string, def int) int {
 	return def
 }
 
+// scaleShiftGZ raises the scale and the modulus chain by GZ26_SCALE_SHIFT bits, to test GZ26 at a
+// larger Delta (e.g. shift 17: Delta 2^43 -> 2^60, matching ours). Mirrors packed's PACKED_SCALE_SHIFT.
+// LogScale rises by the shift; the modulus-chain Q primes and the key-switching P primes rise too but
+// cap at 61 bits (Lattigo's NTT-prime limit). Default 0 is a no-op, leaving the published parameters
+// unchanged.
+func scaleShiftGZ(cfg Config) Config {
+	sh := envInt("GZ26_SCALE_SHIFT", 0)
+	if sh == 0 {
+		return cfg
+	}
+	q := append([]int(nil), cfg.LogQ...)
+	for i := range q {
+		if q[i] += sh; q[i] > 61 {
+			q[i] = 61
+		}
+	}
+	p := append([]int(nil), cfg.LogP...)
+	for i := range p {
+		if p[i] += sh; p[i] > 61 {
+			p[i] = 61
+		}
+	}
+	cfg.LogQ, cfg.LogP, cfg.LogScale = q, p, cfg.LogScale+sh
+	return cfg
+}
+
+// gzConfig selects the GZ parameter set for the amortized test via GZ26_CONFIG:
+//
+//	(unset)/native  OpenFHEConfig (Delta=2^43, honors GZ26_SCALE_SHIFT)
+//	delta60         OpenFHEConfigDelta60 (Delta=2^60, 21 Q primes; k reference, not 128-bit secure)
+//	delta60secure   OpenFHEConfigDelta60Secure (Delta=2^60, 19 Q + 6 P; minimum chain for the loop)
+func gzConfig(lw int) Config {
+	switch os.Getenv("GZ26_CONFIG") {
+	case "delta60":
+		return OpenFHEConfigDelta60(lw)
+	case "delta60secure":
+		return OpenFHEConfigDelta60Secure(lw)
+	default:
+		return scaleShiftGZ(OpenFHEConfig(lw))
+	}
+}
+
 func spread(ds []time.Duration) string {
 	sorted := append([]time.Duration(nil), ds...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
@@ -152,7 +194,7 @@ func TestNoiseAsBenchmarkFull(t *testing.T) {
 		t.Fatal("set GZ26_LOGWORD")
 	}
 	rng := rand.New(rand.NewSource(60))
-	s, err := NewScheme(OpenFHEConfig(lw))
+	s, err := NewScheme(scaleShiftGZ(OpenFHEConfig(lw)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +298,7 @@ func TestAmortizedMul(t *testing.T) {
 	}
 	maxK, repeat := envInt("GZ26_AMORT_MAXK", 40), envInt("GZ26_AMORT_REPEAT", 10)
 	rng := rand.New(rand.NewSource(11))
-	s, err := NewScheme(OpenFHEConfig(lw))
+	s, err := NewScheme(gzConfig(lw))
 	if err != nil {
 		t.Fatal(err)
 	}

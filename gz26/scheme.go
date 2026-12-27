@@ -36,6 +36,34 @@ func OpenFHEConfig(logWord int) Config {
 	}
 }
 
+// OpenFHEConfigDelta60 raises OpenFHEConfig to Delta = 2^60 (every Q prime and the scale to 60 bits,
+// auxiliary primes to the 61-bit NTT limit), keeping all 21 Q primes, for a same-scale cycle-length
+// comparison with our scheme. The full 21-prime chain is a correctness/noise reference and is not
+// 128-bit secure for the sparse h=192 secret.
+func OpenFHEConfigDelta60(logWord int) Config {
+	logQ := make([]int, 21)
+	for i := range logQ {
+		logQ[i] = 60
+	}
+	return Config{
+		LogN: 16, LogWord: logWord, LogQ: logQ, LogP: []int{61, 61, 61, 61, 61, 61, 61},
+		LogScale: 60, SecretHamming: 192,
+	}
+}
+
+// OpenFHEConfigDelta60Secure runs the port at Delta = 2^60 on the shortest chain that still builds the
+// sustained loop: numQ = 17 and 18 fail, so this set uses 19 Q + 6 P.
+func OpenFHEConfigDelta60Secure(logWord int) Config {
+	logQ := make([]int, 19)
+	for i := range logQ {
+		logQ[i] = 60
+	}
+	return Config{
+		LogN: 16, LogWord: logWord, LogQ: logQ, LogP: []int{61, 61, 61, 61, 61, 61},
+		LogScale: 60, SecretHamming: 192,
+	}
+}
+
 // Scheme holds keys, an encoder in big precision and the plaintext model.
 type Scheme struct {
 	Params ckks.Parameters
