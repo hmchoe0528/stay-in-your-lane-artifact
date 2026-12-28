@@ -1,6 +1,8 @@
 # Stay in Your Lane: supplementary code
 
-Supplementary code for Submission #35 of CT-RSAC 2027.
+Supplementary code for the paper *Stay in Your Lane: Scalable Large-Integer Arithmetic in CKKS* by
+Hyeongmin Choe, Robin Köstler, and Tim Seuré (University of Luxembourg), to appear at CT-RSA 2027.
+The full version is on the [Cryptology ePrint Archive, Paper 2026/2190](https://eprint.iacr.org/2026/2190).
 
 Go implementation of the lane arithmetic of the paper and of the two baselines it is compared with,
 built on [Lattigo](https://github.com/tuneinsight/lattigo) v6.2.0.
@@ -91,3 +93,32 @@ The remaining tests check correctness at small parameters and run by default.
   For the GZ26 port at `n = 2^9`, whose encoded transformations do not fit in memory, apply
   `opcount/lattigo-opcount-dry.patch` on top: the transformations are then not encoded, which leaves
   the counts unchanged but makes the outputs meaningless.
+
+## How to cite
+
+The paper is to appear in the proceedings of CT-RSA 2027 (volume and page details pending as of
+December 2026):
+
+```bibtex
+@inproceedings{CKS27,
+  author    = {Hyeongmin Choe and Robin K{\"o}stler and Tim Seur{\'e}},
+  title     = {Stay in Your Lane: Scalable Large-Integer Arithmetic in {CKKS}},
+  booktitle = {Topics in Cryptology -- CT-RSA 2027},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer},
+  year      = {2027},
+  note      = {To appear}
+}
+```
+
+or the [full version](https://eprint.iacr.org/2026/2190):
+
+```bibtex
+@misc{cryptoeprint:2026/2190,
+  author       = {Hyeongmin Choe and Robin K{\"o}stler and Tim Seur{\'e}},
+  title        = {Stay in Your Lane: Scalable Large-Integer Arithmetic in {CKKS}},
+  howpublished = {Cryptology {ePrint} Archive, Paper 2026/2190},
+  year         = {2026},
+  url          = {https://eprint.iacr.org/2026/2190}
+}
+```
